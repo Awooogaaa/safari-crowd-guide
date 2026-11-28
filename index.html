@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WildTrack — Safari Crowd Map & Digital Ticket</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+                    colors: {
+                        sand: '#FAF8F5',
+                        safari: {
+                            DEFAULT: '#C2591A',
+                            dark: '#9A3412',
+                            light: '#FFF7ED'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #FAF8F5; color: #1F2937; }
+        #ticket-qrcode img { margin: 0 auto; border-radius: 8px; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- HEADER BAR -->
+    <header class="bg-white border-b border-orange-100 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-safari text-white flex items-center justify-center shadow-xs">
+                    <i data-lucide="compass" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <span class="font-bold text-base tracking-tight text-stone-900">Wild<span class="text-safari">Track</span></span>
+                    <span class="hidden sm:inline-block text-xs text-stone-400 ml-2 pl-2 border-l border-stone-200">Taman Safari & Kebun Binatang</span>
+                </div>
+            </div>
+
+            <!-- Role Switcher (Pengunjung vs Pengelola) -->
+            <div class="flex items-center gap-1 bg-stone-100 p-1 rounded-xl">
+                <button onclick="setRole('visitor')" id="role-visitor" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-stone-900 shadow-xs transition cursor-pointer">
+                    Peta & Tiket Pengunjung
+                </button>
+                <button onclick="setRole('ranger')" id="role-ranger" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-500 hover:text-stone-900 transition cursor-pointer">
+                    Panel Pengelola Zona
+                </button>
+            </div>
+
+            <!-- Status Supabase -->
+            <div id="db-status" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                <span>Menghubungkan...</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7 flex-1">
+
+        <!-- Error Banner -->
+        <div id="error-banner" class="hidden mb-6 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs flex items-center justify-between">
+            <span id="error-msg">Gagal terhubung ke database.</span>
+            <button onclick="initData()" class="font-semibold underline ml-4 cursor-pointer">Muat ulang</button>
+        </div>
+
+        <!-- Ringkasan Kepadatan Area -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-7">
+            <div class="bg-white p-5 rounded-2xl border border-stone-200/80">
+                <span class="text-xs font-medium text-stone-400">Estimasi Pengunjung Aktif</span>
+                <div class="text-2xl font-bold text-stone-900 mt-1" id="stat-visitors">0</div>
+                <p class="text-[11px] text-emerald-600 mt-1">Tersebar di 6 zona satwa</p>
+            </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-stone-200/80">
+                <span class="text-xs font-medium text-stone-400">Zona Lengang (Hijau)</span>
+                <div class="text-2xl font-bold text-emerald-600 mt-1" id="stat-green">0</div>
+                <p class="text-[11px] text-stone-400 mt-1">Direkomendasikan dikunjungi</p>
+            </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-stone-200/80">
+                <span class="text-xs font-medium text-stone-400">Zona Padat (Merah)</span>
+                <div class="text-2xl font-bold text-rose-600 mt-1" id="stat-red">0</div>
+                <p class="text-[11px] text-stone-400 mt-1">Antrean wahana tinggi</p>
+            </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-stone-200/80">
+                <span class="text-xs font-medium text-stone-400">E-Ticket & Pakan Terjual</span>
+                <div class="text-2xl font-bold text-safari mt-1" id="stat-tickets">0</div>
+                <p class="text-[11px] text-stone-400 mt-1">Tanpa antre loket fisik</p>
+            </div>
+        </div>
+
+        <!-- GRID UTAMA: PETA ZONA (KIRI) & TIKET DIGITAL (KANAN) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+
+            <!-- KOLOM KIRI (7 Kolom): Peta Zona Wisata Interaktif & Kontrol Kepadatan -->
+            <div class="lg:col-span-7 bg-white rounded-2xl border border-stone-200/80 p-6">
+                <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-100">
+                    <div>
+                        <h2 id="map-heading" class="text-base font-bold text-stone-900">Peta Kepadatan & Jadwal Satwa</h2>
+                        <p id="map-subheading" class="text-xs text-stone-500 mt-0.5">Pantau titik keramaian secara langsung untuk menghindari antrean.</p>
+                    </div>
+
+                    <!-- Legenda Heatmap -->
+                    <div class="flex items-center gap-3 text-[11px] font-medium">
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Lengang</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Sedang</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Padat</span>
+                    </div>
+                </div>
+
+                <!-- Grid Kartu Zona (Visualisasi Denah Wisata) -->
+                <div id="zones-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
+                    <!-- Diisi via JavaScript -->
+                </div>
+            </div>
+
+            <!-- KOLOM KANAN (5 Kolom): Pemesanan Tiket & Pakan Satwa via QR -->
+            <div class="lg:col-span-5 space-y-6">
+                
+                <!-- Form Pemesanan Instan -->
+                <div class="bg-white rounded-2xl border border-stone-200/80 p-6">
+                    <h2 class="text-base font-bold text-stone-900">Pesan Tiket Wahana & Pakan Satwa</h2>
+                    <p class="text-xs text-stone-500 mt-1 mb-5">Pesan dari ponsel dan tukarkan langsung menggunakan QR Code di pos wahana.</p>
+
+                    <form id="order-form" onsubmit="handleOrderTicket(event)" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-stone-700 mb-1.5">Nama Pengunjung</label>
+                            <input type="text" id="visitor-name" required placeholder="Contoh: Raka Pratama" 
+                                class="w-full bg-stone-50 border border-stone-300 focus:border-safari focus:bg-white rounded-xl px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none transition">
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-3">
+                            <div class="col-span-2">
+                                <label class="block text-xs font-semibold text-stone-700 mb-1.5">Pilih Paket / Wahana</label>
+                                <select id="ticket-item" class="w-full bg-stone-50 border border-stone-300 focus:border-safari focus:bg-white rounded-xl px-3 py-2.5 text-xs text-stone-900 focus:outline-none transition">
+                                    <option value="Paket Pakan Jerapah & Zebra">Pakan Jerapah & Zebra (Rp 35rb)</option>
+                                    <option value="Fast-Track Safari Tram">Fast-Track Safari Tram (Rp 60rb)</option>
+                                    <option value="Tiket Foto Bersama Elang">Foto Bersama Elang (Rp 50rb)</option>
+                                    <option value="Pakan Rusa & Kelinci">Pakan Rusa & Kelinci (Rp 25rb)</option>
+                                    <option value="Tiket Pertunjukan Lumba-Lumba">Show Lumba-Lumba VIP (Rp 75rb)</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-stone-700 mb-1.5">Jumlah</label>
+                                <input type="number" id="ticket-qty" min="1" max="10" value="1" required
+                                    class="w-full bg-stone-50 border border-stone-300 focus:border-safari focus:bg-white rounded-xl px-3 py-2.5 text-sm text-stone-900 focus:outline-none transition">
+                            </div>
+                        </div>
+
+                        <button type="submit" class="w-full bg-safari hover:bg-safari-dark text-white font-semibold py-2.5 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer">
+                            <i data-lucide="ticket" class="w-4 h-4"></i> Terbitkan E-Ticket QR
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Daftar E-Ticket Aktif -->
+                <div class="bg-white rounded-2xl border border-stone-200/80 overflow-hidden">
+                    <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+                        <h3 class="text-sm font-bold text-stone-900">E-Ticket & Voucher Pakan Aktif</h3>
+                        <button onclick="fetchOrders()" class="text-xs text-safari font-semibold hover:underline cursor-pointer">Segarkan</button>
+                    </div>
+
+                    <div id="orders-list" class="divide-y divide-stone-100 max-h-[340px] overflow-y-auto">
+                        <!-- Diisi via JavaScript -->
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- MODAL POP-UP QR E-TICKET -->
+    <div id="ticket-modal" class="hidden fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4" onclick="closeTicketModal()">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 text-center shadow-xl border border-stone-200 relative" onclick="event.stopPropagation()">
+            <button onclick="closeTicketModal()" class="absolute top-4 right-4 text-stone-400 hover:text-stone-700 p-1 rounded-lg hover:bg-stone-100 cursor-pointer">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+
+            <span class="inline-block px-2.5 py-1 rounded-md bg-safari-light text-safari text-[11px] font-bold uppercase tracking-wider mb-4">
+                Safari Digital E-Ticket
+            </span>
+
+            <div id="ticket-qrcode" class="bg-white p-3.5 rounded-xl inline-block border border-stone-200 mb-4"></div>
+
+            <h3 id="modal-code" class="font-bold text-stone-900 text-base">SFR-0000</h3>
+            <p id="modal-item" class="text-xs text-stone-700 font-semibold mt-1">-</p>
+            <p id="modal-visitor" class="text-xs text-stone-500 mt-0.5">-</p>
+
+            <div class="mt-5 pt-4 border-t border-stone-100 text-[11px] text-stone-400">
+                Pindai QR ini di pintu masuk wahana atau konter penukaran pakan satwa.
+            </div>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        // Konfigurasi Supabase (Menggunakan Project yang Sama)
+        const SUPABASE_URL = 'https://wjppbyyvihrvzblwnhwa.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_V0x8WZespiWVEZi2AWqyNQ_2GiludSy';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let isOnline = false;
+        let currentRole = 'visitor'; // 'visitor' atau 'ranger'
+        let zonesData = [];
+        let ordersData = [];
+
+        // Data Cadangan jika tabel belum dibuat
+        let fallbackZones = [
+            { id: 1, zone_name: 'Zona Afrika Savanna', animal_highlight: 'Jerapah, Zebra & Badak Putih', crowd_level: 'Rendah', visitor_count: 42, next_show_time: '13:30 WIB - Feeding Time' },
+            { id: 2, zone_name: 'Kubah Burung & Elang', animal_highlight: 'Elang Jawa & Kakatua Raja', crowd_level: 'Padat', visitor_count: 185, next_show_time: '14:00 WIB - Bird Show' },
+            { id: 3, zone_name: 'Lembah Harimau Sumatra', animal_highlight: 'Harimau Sumatra & Beruang Madu', crowd_level: 'Sedang', visitor_count: 96, next_show_time: '15:00 WIB - Keeper Talk' },
+            { id: 4, zone_name: 'Laguna Lumba-Lumba', animal_highlight: 'Lumba-Lumba & Singa Laut', crowd_level: 'Padat', visitor_count: 210, next_show_time: '14:30 WIB - Aquatic Show' }
+        ];
+
+        let fallbackOrders = [
+            { id: 1, ticket_code: 'SFR-3012', visitor_name: 'Keluarga Budi', item_name: 'Paket Pakan Jerapah & Zebra', qty: 2, status: 'Aktif' },
+            { id: 2, ticket_code: 'SFR-5190', visitor_name: 'Nadia Putri', item_name: 'Fast-Track Safari Tram', qty: 1, status: 'Aktif' }
+        ];
+
+        function setDbStatus(connected, msg = '') {
+            const badge = document.getElementById('db-status');
+            const banner = document.getElementById('error-banner');
+            if (connected) {
+                isOnline = true;
+                badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200";
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-600"></span><span>Supabase Live</span>`;
+                banner.classList.add('hidden');
+            } else {
+                isOnline = false;
+                badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200";
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>Mode Lokal</span>`;
+                if (msg) {
+                    document.getElementById('error-msg').innerText = msg;
+                    banner.classList.remove('hidden');
+                }
+            }
+        }
+
+        // Switch Mode Pengunjung vs Pengelola
+        function setRole(role) {
+            currentRole = role;
+            const isVisitor = role === 'visitor';
+
+            document.getElementById('role-visitor').className = isVisitor
+                ? "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-stone-900 shadow-xs transition cursor-pointer"
+                : "px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-500 hover:text-stone-900 transition cursor-pointer";
+
+            document.getElementById('role-ranger').className = !isVisitor
+                ? "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-stone-900 shadow-xs transition cursor-pointer"
+                : "px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-500 hover:text-stone-900 transition cursor-pointer";
+
+            document.getElementById('map-heading').innerText = isVisitor
+                ? "Peta Kepadatan & Jadwal Satwa"
+                : "Kontrol Kepadatan Zona (Mode Petugas)";
+
+            document.getElementById('map-subheading').innerText = isVisitor
+                ? "Pantau titik keramaian secara langsung untuk menghindari antrean."
+                : "Klik tombol status (Lengang / Sedang / Padat) untuk memperbarui peta pengunjung secara real-time.";
+
+            renderZones();
+        }
+
+        // Fetch Data Zona Wisata
+        async function fetchZones() {
+            const { data, error } = await supabaseClient
+                .from('zone_status')
+                .select('*')
+                .order('id', { ascending: true });
+
+            if (error) {
+                setDbStatus(false, `Database Error: ${error.message}. Jalankan SQL pembuatan tabel 'zone_status' & 'ticket_orders' di Supabase.`);
+                zonesData = fallbackZones;
+                renderZones();
+                return;
+            }
+
+            setDbStatus(true);
+            zonesData = data;
+            renderZones();
+        }
+
+        // Fetch Data Tiket
+        async function fetchOrders() {
+            const { data, error } = await supabaseClient
+                .from('ticket_orders')
+                .select('*')
+                .order('created_at', { ascending: false })
+                .limit(20);
+
+            if (error) {
+                ordersData = fallbackOrders;
+                renderOrders();
+                return;
+            }
+
+            ordersData = data;
+            renderOrders();
+        }
+
+        // Update Kepadatan Zona (Oleh Pengelola)
+        async function changeCrowdLevel(zoneId, newLevel) {
+            const visitorMap = { 'Rendah': Math.floor(25 + Math.random() * 30), 'Sedang': Math.floor(75 + Math.random() * 40), 'Padat': Math.floor(170 + Math.random() * 60) };
+            const newCount = visitorMap[newLevel];
+
+            if (isOnline) {
+                const { error } = await supabaseClient
+                    .from('zone_status')
+                    .update({ crowd_level: newLevel, visitor_count: newCount })
+                    .eq('id', zoneId);
+                if (!error) {
+                    fetchZones();
+                    return;
+                }
+            }
+
+            fallbackZones = fallbackZones.map(z => z.id === zoneId ? { ...z, crowd_level: newLevel, visitor_count: newCount } : z);
+            zonesData = fallbackZones;
+            renderZones();
+        }
+
+        // Render Kartu Zona
+        function renderZones() {
+            const grid = document.getElementById('zones-grid');
+            grid.innerHTML = '';
+
+            let totalVisitors = 0;
+            let greenCount = 0;
+            let redCount = 0;
+
+            const styleMap = {
+                'Rendah': {
+                    card: 'border-emerald-200 bg-emerald-50/40',
+                    badge: 'bg-emerald-100 text-emerald-800',
+                    dot: 'bg-emerald-500',
+                    label: 'Lengang (Hijau)'
+                },
+                'Sedang': {
+                    card: 'border-amber-200 bg-amber-50/40',
+                    badge: 'bg-amber-100 text-amber-800',
+                    dot: 'bg-amber-400',
+                    label: 'Ramai Lancar (Kuning)'
+                },
+                'Padat': {
+                    card: 'border-rose-200 bg-rose-50/40',
+                    badge: 'bg-rose-100 text-rose-800',
+                    dot: 'bg-rose-500',
+                    label: 'Sangat Padat (Merah)'
+                }
+            };
+
+            zonesData.forEach(zone => {
+                totalVisitors += zone.visitor_count;
+                if (zone.crowd_level === 'Rendah') greenCount++;
+                if (zone.crowd_level === 'Padat') redCount++;
+
+                const st = styleMap[zone.crowd_level] || styleMap['Rendah'];
+
+                // Kontrol khusus jika Mode Pengelola aktif
+                const rangerControls = currentRole === 'ranger' ? `
+                    <div class="mt-3 pt-3 border-t border-stone-200/70 flex items-center justify-between gap-1">
+                        <span class="text-[10px] font-semibold text-stone-500">Ubah Status:</span>
+                        <div class="flex gap-1">
+                            <button onclick="changeCrowdLevel(${zone.id}, 'Rendah')" class="px-2 py-1 rounded text-[10px] font-bold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer">Hijau</button>
+                            <button onclick="changeCrowdLevel(${zone.id}, 'Sedang')" class="px-2 py-1 rounded text-[10px] font-bold bg-amber-500 text-white hover:bg-amber-600 cursor-pointer">Kuning</button>
+                            <button onclick="changeCrowdLevel(${zone.id}, 'Padat')" class="px-2 py-1 rounded text-[10px] font-bold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer">Merah</button>
+                        </div>
+                    </div>
+                ` : '';
+
+                grid.innerHTML += `
+                    <div class="p-4 rounded-xl border ${st.card} transition">
+                        <div class="flex items-start justify-between gap-2">
+                            <h3 class="font-bold text-sm text-stone-900">${zone.zone_name}</h3>
+                            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${st.badge}">
+                                <span class="w-1.5 h-1.5 rounded-full ${st.dot}"></span>
+                                ${st.label}
+                            </span>
+                        </div>
+                        <p class="text-xs text-stone-600 mt-1">${zone.animal_highlight}</p>
+
+                        <div class="mt-3 flex items-center justify-between text-[11px] text-stone-500">
+                            <span class="inline-flex items-center gap-1 font-medium text-stone-700">
+                                <i data-lucide="clock" class="w-3.5 h-3.5 text-safari"></i> ${zone.next_show_time}
+                            </span>
+                            <span class="font-mono font-semibold">~${zone.visitor_count} org</span>
+                        </div>
+                        ${rangerControls}
+                    </div>
+                `;
+            });
+
+            document.getElementById('stat-visitors').innerText = totalVisitors;
+            document.getElementById('stat-green').innerText = greenCount + ' Zona';
+            document.getElementById('stat-red').innerText = redCount + ' Zona';
+            lucide.createIcons();
+        }
+
+        // Pemesanan Tiket Baru
+        async function handleOrderTicket(e) {
+            e.preventDefault();
+            const visitor_name = document.getElementById('visitor-name').value.trim();
+            const item_name = document.getElementById('ticket-item').value;
+            const qty = parseInt(document.getElementById('ticket-qty').value) || 1;
+            const ticket_code = 'SFR-' + Math.floor(1000 + Math.random() * 9000);
+
+            const newOrder = { ticket_code, visitor_name, item_name, qty, status: 'Aktif' };
+
+            if (isOnline) {
+                const { error } = await supabaseClient.from('ticket_orders').insert([newOrder]);
+                if (!error) {
+                    document.getElementById('order-form').reset();
+                    document.getElementById('ticket-qty').value = 1;
+                    fetchOrders();
+                    return;
+                }
+            }
+
+            fallbackOrders.unshift({ id: Date.now(), ...newOrder });
+            ordersData = fallbackOrders;
+            document.getElementById('order-form').reset();
+            document.getElementById('ticket-qty').value = 1;
+            renderOrders();
+        }
+
+        // Render Daftar E-Ticket
+        function renderOrders() {
+            const container = document.getElementById('orders-list');
+            container.innerHTML = '';
+            document.getElementById('stat-tickets').innerText = ordersData.length;
+
+            ordersData.forEach(order => {
+                container.innerHTML += `
+                    <div class="p-4 flex items-center justify-between gap-3 hover:bg-stone-50 transition">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-mono text-xs font-bold text-safari">${order.ticket_code}</span>
+                                <span class="text-xs font-bold text-stone-900">• ${order.visitor_name}</span>
+                            </div>
+                            <p class="text-xs text-stone-600 mt-0.5">${order.item_name} <strong class="text-stone-800">(${order.qty}x)</strong></p>
+                        </div>
+
+                        <button onclick="openTicketModal(${order.id})" 
+                            class="px-3 py-1.5 rounded-lg bg-safari-light hover:bg-orange-100 text-safari border border-orange-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer">
+                            <i data-lucide="qr-code" class="w-3.5 h-3.5"></i> Show QR
+                        </button>
+                    </div>
+                `;
+            });
+            lucide.createIcons();
+        }
+
+        // Modal QR E-Ticket
+        function openTicketModal(id) {
+            const order = ordersData.find(o => o.id === id);
+            if (!order) return;
+
+            const qrBox = document.getElementById('ticket-qrcode');
+            qrBox.innerHTML = '';
+            new QRCode(qrBox, {
+                text: `WILDTRACK|${order.ticket_code}|${order.visitor_name}|${order.item_name}x${order.qty}`,
+                width: 170,
+                height: 170,
+                colorDark: "#1C1917",
+                colorLight: "#FFFFFF",
+                correctLevel: QRCode.CorrectLevel.M
+            });
+
+            document.getElementById('modal-code').innerText = order.ticket_code;
+            document.getElementById('modal-item').innerText = `${order.item_name} (${order.qty}x)`;
+            document.getElementById('modal-visitor').innerText = `Pemegang Tiket: ${order.visitor_name}`;
+            document.getElementById('ticket-modal').classList.remove('hidden');
+        }
+
+        function closeTicketModal() {
+            document.getElementById('ticket-modal').classList.add('hidden');
+        }
+
+        function initData() {
+            fetchZones();
+            fetchOrders();
+        }
+
+        // Real-time Listeners
+        supabaseClient
+            .channel('public:safari_realtime')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'zone_status' }, () => fetchZones())
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'ticket_orders' }, () => fetchOrders())
+            .subscribe();
+
+        initData();
+    </script>
+</body>
+</html>
