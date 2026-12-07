@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>WildTrack — Safari Crowd Map & Digital Ticket</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
@@ -16,7 +16,9 @@
         tailwind.config = {
             theme: {
                 extend: {
-                    fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+                    },
                     colors: {
                         sand: '#FAF8F5',
                         safari: {
@@ -32,161 +34,424 @@
     <style>
         body { background-color: #FAF8F5; color: #1F2937; }
         #ticket-qrcode img { margin: 0 auto; border-radius: 8px; }
+        @keyframes slideInToast {
+            from { opacity: 0; transform: translateY(16px) scale(0.97); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .toast-enter {
+            animation: slideInToast 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
     </style>
 </head>
-<body class="min-h-screen flex flex-col">
+<body id="top-page" class="min-h-screen w-full m-0 p-0 overflow-x-hidden bg-sand text-stone-800">
 
-    <!-- HEADER BAR -->
-    <header class="bg-white border-b border-orange-100 sticky top-0 z-40">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-xl bg-safari text-white flex items-center justify-center shadow-xs">
-                    <i data-lucide="compass" class="w-5 h-5"></i>
-                </div>
-                <div>
-                    <span class="font-bold text-base tracking-tight text-stone-900">Wild<span class="text-safari">Track</span></span>
-                    <span class="hidden sm:inline-block text-xs text-stone-400 ml-2 pl-2 border-l border-stone-200">Taman Safari & Kebun Binatang</span>
-                </div>
-            </div>
+    <!-- KONTAINER NOTIFIKASI TOAST -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2.5rem)] pointer-events-none"></div>
 
-            <!-- Role Switcher (Pengunjung vs Pengelola) -->
-            <div class="flex items-center gap-1 bg-stone-100 p-1 rounded-xl">
-                <button onclick="setRole('visitor')" id="role-visitor" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-stone-900 shadow-xs transition cursor-pointer">
-                    Peta & Tiket Pengunjung
-                </button>
-                <button onclick="setRole('ranger')" id="role-ranger" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-500 hover:text-stone-900 transition cursor-pointer">
-                    Panel Pengelola Zona
-                </button>
-            </div>
+    <!-- ====================================================================== -->
+    <!-- BAGIAN 1: LANDING PAGE (TEMA HANGAT SAFARI #FAF8F5 & #C2591A)          -->
+    <!-- ====================================================================== -->
+    <div id="landing-page" class="min-h-screen w-full bg-sand text-stone-800 flex flex-col">
 
-            <!-- Status Supabase -->
-            <div id="db-status" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
-                <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-                <span>Menghubungkan...</span>
-            </div>
-        </div>
-    </header>
-
-    <!-- MAIN WORKSPACE -->
-    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7 flex-1">
-
-        <!-- Error Banner -->
-        <div id="error-banner" class="hidden mb-6 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs flex items-center justify-between">
-            <span id="error-msg">Gagal terhubung ke database.</span>
-            <button onclick="initData()" class="font-semibold underline ml-4 cursor-pointer">Muat ulang</button>
-        </div>
-
-        <!-- Ringkasan Kepadatan Area -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-7">
-            <div class="bg-white p-5 rounded-2xl border border-stone-200/80">
-                <span class="text-xs font-medium text-stone-400">Estimasi Pengunjung Aktif</span>
-                <div class="text-2xl font-bold text-stone-900 mt-1" id="stat-visitors">0</div>
-                <p class="text-[11px] text-emerald-600 mt-1">Tersebar di 6 zona satwa</p>
-            </div>
-
-            <div class="bg-white p-5 rounded-2xl border border-stone-200/80">
-                <span class="text-xs font-medium text-stone-400">Zona Lengang (Hijau)</span>
-                <div class="text-2xl font-bold text-emerald-600 mt-1" id="stat-green">0</div>
-                <p class="text-[11px] text-stone-400 mt-1">Direkomendasikan dikunjungi</p>
-            </div>
-
-            <div class="bg-white p-5 rounded-2xl border border-stone-200/80">
-                <span class="text-xs font-medium text-stone-400">Zona Padat (Merah)</span>
-                <div class="text-2xl font-bold text-rose-600 mt-1" id="stat-red">0</div>
-                <p class="text-[11px] text-stone-400 mt-1">Antrean wahana tinggi</p>
-            </div>
-
-            <div class="bg-white p-5 rounded-2xl border border-stone-200/80">
-                <span class="text-xs font-medium text-stone-400">E-Ticket & Pakan Terjual</span>
-                <div class="text-2xl font-bold text-safari mt-1" id="stat-tickets">0</div>
-                <p class="text-[11px] text-stone-400 mt-1">Tanpa antre loket fisik</p>
-            </div>
-        </div>
-
-        <!-- GRID UTAMA: PETA ZONA (KIRI) & TIKET DIGITAL (KANAN) -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-
-            <!-- KOLOM KIRI (7 Kolom): Peta Zona Wisata Interaktif & Kontrol Kepadatan -->
-            <div class="lg:col-span-7 bg-white rounded-2xl border border-stone-200/80 p-6">
-                <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-100">
+        <!-- Navbar Atas -->
+        <header class="w-full bg-white/95 backdrop-blur-md border-b border-orange-100 sticky top-0 z-40">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+                <a href="#top-page" class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-safari text-white flex items-center justify-center shadow-xs">
+                        <i data-lucide="compass" class="w-5 h-5"></i>
+                    </div>
                     <div>
-                        <h2 id="map-heading" class="text-base font-bold text-stone-900">Peta Kepadatan & Jadwal Satwa</h2>
-                        <p id="map-subheading" class="text-xs text-stone-500 mt-0.5">Pantau titik keramaian secara langsung untuk menghindari antrean.</p>
+                        <span class="font-bold text-base tracking-tight text-stone-900">Wild<span class="text-safari">Track</span></span>
+                        <span class="hidden sm:inline-block text-xs text-stone-400 ml-2 pl-2 border-l border-stone-200">Taman Safari & Kebun Binatang</span>
+                    </div>
+                </a>
+
+                <div class="flex items-center gap-4 sm:gap-7">
+                    <nav class="hidden md:flex items-center gap-6 text-xs font-semibold text-stone-500">
+                        <a href="#fitur" class="hover:text-safari transition">Fitur Utama</a>
+                        <a href="#cara-kerja" class="hover:text-safari transition">Cara Kerja</a>
+                        <a href="#faq" class="hover:text-safari transition">FAQ</a>
+                    </nav>
+
+                    <button type="button" onclick="openApp('visitor')" class="px-4 py-2 rounded-xl bg-safari hover:bg-safari-dark text-white text-xs font-semibold shadow-xs transition inline-flex items-center gap-1.5 cursor-pointer">
+                        <span>Buka Peta & Tiket</span>
+                        <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Hero Section -->
+        <section class="w-full border-b border-orange-100 bg-gradient-to-b from-white to-sand">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+
+                <!-- Kolom Kiri -->
+                <div class="lg:col-span-6">
+                    <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-safari-light border border-orange-200 text-safari text-xs font-semibold mb-5">
+                        <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                        <span>Peta Kepadatan & E-Ticket Safari</span>
                     </div>
 
-                    <!-- Legenda Heatmap -->
-                    <div class="flex items-center gap-3 text-[11px] font-medium">
-                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Lengang</span>
-                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Sedang</span>
-                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Padat</span>
+                    <h1 class="text-3xl sm:text-5xl font-extrabold text-stone-900 tracking-tight leading-[1.15]">
+                        Jelajahi setiap zona satwa tanpa terjebak antrean panjang.
+                    </h1>
+
+                    <p class="mt-4 text-sm sm:text-base text-stone-600 leading-relaxed max-w-xl">
+                        Pantau titik keramaian tiap zona wisata secara langsung, rencanakan rute terbaik bersama keluarga, dan pesan tiket wahana maupun pakan satwa lewat QR Code langsung dari ponsel.
+                    </p>
+
+                    <div class="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                        <button type="button" onclick="openApp('visitor')" class="px-5 py-3 rounded-xl bg-safari hover:bg-safari-dark text-white text-xs sm:text-sm font-semibold shadow-xs transition inline-flex items-center justify-center gap-2 cursor-pointer">
+                            <i data-lucide="ticket" class="w-4 h-4"></i>
+                            <span>Masuk Peta & Tiket Pengunjung</span>
+                        </button>
+                        <button type="button" onclick="openApp('ranger')" class="px-5 py-3 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-stone-800 text-xs sm:text-sm font-semibold transition inline-flex items-center justify-center gap-2 cursor-pointer">
+                            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-safari"></i>
+                            <span>Panel Pengelola Zona</span>
+                        </button>
                     </div>
                 </div>
 
-                <!-- Grid Kartu Zona (Visualisasi Denah Wisata) -->
-                <div id="zones-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
-                    <!-- Diisi via JavaScript -->
+                <!-- Kolom Kanan: Pratinjau Kartu Zona Hangat -->
+                <div class="lg:col-span-6">
+                    <div class="bg-white rounded-2xl border border-stone-200/80 p-4 sm:p-6 shadow-sm">
+                        <div class="flex items-center justify-between pb-3.5 mb-4 border-b border-stone-100">
+                            <span class="text-xs font-bold text-stone-900">Pantauan Kepadatan Zona Saat Ini</span>
+                            <div class="flex items-center gap-2.5 text-[11px] font-medium text-stone-500">
+                                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Lengang</span>
+                                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Sedang</span>
+                                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Padat</span>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div class="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40">
+                                <div class="flex items-start justify-between gap-2">
+                                    <h3 class="font-bold text-sm text-stone-900">Zona Afrika Savanna</h3>
+                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 shrink-0">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Lengang
+                                    </span>
+                                </div>
+                                <p class="text-xs text-stone-600 mt-1">Jerapah, Zebra & Badak Putih</p>
+                                <div class="mt-3 flex items-center justify-between text-[11px] text-stone-500">
+                                    <span class="font-medium text-stone-700">13:30 WIB - Feeding</span>
+                                    <span class="font-mono font-semibold">~42 org</span>
+                                </div>
+                            </div>
+
+                            <div class="p-4 rounded-xl border border-rose-200 bg-rose-50/40">
+                                <div class="flex items-start justify-between gap-2">
+                                    <h3 class="font-bold text-sm text-stone-900">Laguna Lumba-Lumba</h3>
+                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 shrink-0">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Padat
+                                    </span>
+                                </div>
+                                <p class="text-xs text-stone-600 mt-1">Lumba-Lumba & Singa Laut</p>
+                                <div class="mt-3 flex items-center justify-between text-[11px] text-stone-500">
+                                    <span class="font-medium text-stone-700">14:30 WIB - Show</span>
+                                    <span class="font-mono font-semibold">~210 org</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-4 pt-3.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
+                            <span>Rekomendasi: Kunjungi <strong class="text-stone-800">Afrika Savanna</strong> terlebih dahulu.</span>
+                            <button type="button" onclick="openApp('visitor')" class="text-safari font-semibold hover:underline cursor-pointer">Lihat semua zona →</button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- Bagian Fitur Utama -->
+        <section id="fitur" class="w-full py-14 sm:py-16 border-b border-orange-100">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="max-w-xl mb-10">
+                    <h2 class="text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight">Kemudahan Wisata dalam Satu Portal</h2>
+                    <p class="mt-2 text-xs sm:text-sm text-stone-600 leading-relaxed">
+                        Dirancang untuk mengurangi penumpukan antrean di loket fisik dan membantu pengunjung menikmati setiap jadwal pertunjukan satwa.
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                    <div class="bg-white p-6 rounded-2xl border border-stone-200/80">
+                        <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+                            <i data-lucide="map" class="w-5 h-5"></i>
+                        </div>
+                        <h3 class="text-base font-bold text-stone-900">Indikator Warna Kepadatan</h3>
+                        <p class="text-xs text-stone-600 mt-2 leading-relaxed">
+                            Status Hijau, Kuning, dan Merah memudahkan pengunjung memilih area satwa yang lengang beserta jadwal atraksi terdekat.
+                        </p>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-2xl border border-stone-200/80">
+                        <div class="w-10 h-10 rounded-xl bg-safari-light text-safari flex items-center justify-center mb-4">
+                            <i data-lucide="qr-code" class="w-5 h-5"></i>
+                        </div>
+                        <h3 class="text-base font-bold text-stone-900">E-Ticket Wahana & Pakan QR</h3>
+                        <p class="text-xs text-stone-600 mt-2 leading-relaxed">
+                            Pesan paket pakan jerapah, rusa, atau tiket Fast-Track Safari Tram dari ponsel dan tunjukkan kode QR di pintu masuk.
+                        </p>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-2xl border border-stone-200/80">
+                        <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4">
+                            <i data-lucide="shield-check" class="w-5 h-5"></i>
+                        </div>
+                        <h3 class="text-base font-bold text-stone-900">Kontrol Cepat Petugas Zona</h3>
+                        <p class="text-xs text-stone-600 mt-2 leading-relaxed">
+                            Petugas lapangan dapat memperbarui status kepadatan tiap zona melalui pilihan dropdown yang langsung tampil ke pengunjung.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Bagian Cara Kerja -->
+        <section id="cara-kerja" class="w-full py-14 sm:py-16 bg-white border-b border-orange-100">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <h2 class="text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight mb-8">Cara Kerja</h2>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="p-5 rounded-2xl bg-sand border border-stone-200/70">
+                        <span class="inline-block px-2.5 py-0.5 rounded-md bg-safari-light text-safari text-xs font-bold mb-2.5">Langkah 1</span>
+                        <h3 class="text-sm font-bold text-stone-900">Cek Kepadatan Zona</h3>
+                        <p class="text-xs text-stone-600 mt-1.5 leading-relaxed">
+                            Lihat ringkasan zona hijau dan merah sebelum berpindah wahana agar tidak terjebak keramaian.
+                        </p>
+                    </div>
+
+                    <div class="p-5 rounded-2xl bg-sand border border-stone-200/70">
+                        <span class="inline-block px-2.5 py-0.5 rounded-md bg-safari-light text-safari text-xs font-bold mb-2.5">Langkah 2</span>
+                        <h3 class="text-sm font-bold text-stone-900">Terbitkan E-Ticket QR</h3>
+                        <p class="text-xs text-stone-600 mt-1.5 leading-relaxed">
+                            Pilih paket pakan satwa atau tiket wahana, isi nama pengunjung, dan klik tombol terbitkan tiket.
+                        </p>
+                    </div>
+
+                    <div class="p-5 rounded-2xl bg-sand border border-stone-200/70">
+                        <span class="inline-block px-2.5 py-0.5 rounded-md bg-safari-light text-safari text-xs font-bold mb-2.5">Langkah 3</span>
+                        <h3 class="text-sm font-bold text-stone-900">Pindai QR di Pos Wahana</h3>
+                        <p class="text-xs text-stone-600 mt-1.5 leading-relaxed">
+                            Klik tombol Show QR pada daftar tiket aktif dan tunjukkan ke petugas untuk penukaran pakan atau akses masuk.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Bagian FAQ -->
+        <section id="faq" class="w-full py-14 sm:py-16">
+            <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+                <h2 class="text-2xl font-bold text-stone-900 tracking-tight mb-6">Pertanyaan Umum (FAQ)</h2>
+
+                <div class="space-y-3">
+                    <div class="bg-white rounded-2xl border border-stone-200/80 p-4 sm:p-5">
+                        <button type="button" onclick="toggleFaq(1)" class="w-full flex items-center justify-between gap-3 text-left text-xs sm:text-sm font-bold text-stone-900 cursor-pointer">
+                            <span>Bagaimana cara menggunakan E-Ticket QR di lokasi wisata?</span>
+                            <span id="faq-icon-1" class="text-safari text-xs">▼</span>
+                        </button>
+                        <div id="faq-body-1" class="mt-2.5 text-xs text-stone-600 leading-relaxed">
+                            Setelah memesan paket wahana atau pakan satwa, klik tombol "Show QR" pada daftar E-Ticket Aktif dan tunjukkan kode QR tersebut kepada petugas di pintu masuk wahana atau konter pakan.
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-stone-200/80 p-4 sm:p-5">
+                        <button type="button" onclick="toggleFaq(2)" class="w-full flex items-center justify-between gap-3 text-left text-xs sm:text-sm font-bold text-stone-900 cursor-pointer">
+                            <span>Bagaimana petugas mengubah status kepadatan zona?</span>
+                            <span id="faq-icon-2" class="text-safari text-xs">▶</span>
+                        </button>
+                        <div id="faq-body-2" class="hidden mt-2.5 text-xs text-stone-600 leading-relaxed">
+                            Masuk ke tab "Panel Pengelola Zona" di bagian atas, lalu pilih status kepadatan (Hijau, Kuning, atau Merah) pada menu pilihan di masing-masing kartu zona.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="w-full bg-white border-t border-orange-100 mt-auto">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-500">
+                <div>© 2026 WildTrack — Taman Safari & Kebun Binatang.</div>
+                <div class="flex items-center gap-5">
+                    <button type="button" onclick="openApp('visitor')" class="hover:text-safari font-semibold cursor-pointer">Peta & Tiket</button>
+                    <button type="button" onclick="openApp('ranger')" class="hover:text-safari font-semibold cursor-pointer">Panel Pengelola</button>
+                    <a href="#top-page" class="text-safari font-semibold hover:underline">Ke atas ↑</a>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+
+    <!-- ====================================================================== -->
+    <!-- BAGIAN 2: PORTAL UTAMA WILDTRACK (DESAIN ASLI, MOBILE-FRIENDLY)       -->
+    <!-- ====================================================================== -->
+    <div id="portal-app" class="hidden min-h-screen flex flex-col bg-sand text-stone-800">
+
+        <!-- HEADER BAR (Tanpa indikator Supabase Live) -->
+        <header class="bg-white border-b border-orange-100 sticky top-0 z-40">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:h-16 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                
+                <!-- Baris Atas di Ponsel: Logo + Tombol Beranda -->
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-safari text-white flex items-center justify-center shadow-xs shrink-0">
+                            <i data-lucide="compass" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+                        </div>
+                        <div>
+                            <span class="font-bold text-sm sm:text-base tracking-tight text-stone-900">Wild<span class="text-safari">Track</span></span>
+                            <span class="hidden lg:inline-block text-xs text-stone-400 ml-2 pl-2 border-l border-stone-200">Taman Safari & Kebun Binatang</span>
+                        </div>
+                    </div>
+
+                    <button type="button" onclick="openLanding()" class="sm:hidden px-2.5 py-1.5 rounded-lg bg-stone-100 border border-stone-200 text-xs font-medium text-stone-700 hover:bg-stone-200 inline-flex items-center gap-1.5 cursor-pointer">
+                        <i data-lucide="home" class="w-3.5 h-3.5"></i>
+                        <span>Beranda</span>
+                    </button>
+                </div>
+
+                <!-- Role Switcher + Tombol Beranda Desktop -->
+                <div class="flex items-center justify-between sm:justify-end gap-2.5">
+                    <div class="flex items-center gap-1 bg-stone-100 p-1 rounded-xl w-full sm:w-auto">
+                        <button onclick="setRole('visitor')" id="role-visitor" class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-stone-900 shadow-xs transition cursor-pointer text-center">
+                            Peta & Tiket Pengunjung
+                        </button>
+                        <button onclick="setRole('ranger')" id="role-ranger" class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-500 hover:text-stone-900 transition cursor-pointer text-center">
+                            Panel Pengelola Zona
+                        </button>
+                    </div>
+
+                    <button type="button" onclick="openLanding()" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-xs font-medium text-stone-700 transition cursor-pointer shrink-0">
+                        <i data-lucide="home" class="w-3.5 h-3.5"></i>
+                        <span>Beranda</span>
+                    </button>
+                </div>
+
+            </div>
+        </header>
+
+        <!-- MAIN WORKSPACE -->
+        <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 flex-1">
+
+            <!-- Error Banner (Hanya muncul bila ada kendala basis data) -->
+            <div id="error-banner" class="hidden mb-6 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span id="error-msg">Gagal terhubung ke database.</span>
+                <button onclick="initData()" class="font-semibold underline self-end sm:self-auto cursor-pointer">Muat ulang</button>
+            </div>
+
+            <!-- Ringkasan Kepadatan Area -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-7">
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/80">
+                    <span class="text-[11px] sm:text-xs font-medium text-stone-400">Estimasi Pengunjung Aktif</span>
+                    <div class="text-xl sm:text-2xl font-bold text-stone-900 mt-1" id="stat-visitors">0</div>
+                    <p class="text-[11px] text-emerald-600 mt-1">Tersebar di zona satwa</p>
+                </div>
+
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/80">
+                    <span class="text-[11px] sm:text-xs font-medium text-stone-400">Zona Lengang (Hijau)</span>
+                    <div class="text-xl sm:text-2xl font-bold text-emerald-600 mt-1" id="stat-green">0</div>
+                    <p class="text-[11px] text-stone-400 mt-1">Direkomendasikan dikunjungi</p>
+                </div>
+
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/80">
+                    <span class="text-[11px] sm:text-xs font-medium text-stone-400">Zona Padat (Merah)</span>
+                    <div class="text-xl sm:text-2xl font-bold text-rose-600 mt-1" id="stat-red">0</div>
+                    <p class="text-[11px] text-stone-400 mt-1">Antrean wahana tinggi</p>
+                </div>
+
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/80">
+                    <span class="text-[11px] sm:text-xs font-medium text-stone-400">E-Ticket & Pakan Terjual</span>
+                    <div class="text-xl sm:text-2xl font-bold text-safari mt-1" id="stat-tickets">0</div>
+                    <p class="text-[11px] text-stone-400 mt-1">Tanpa antre loket fisik</p>
                 </div>
             </div>
 
-            <!-- KOLOM KANAN (5 Kolom): Pemesanan Tiket & Pakan Satwa via QR -->
-            <div class="lg:col-span-5 space-y-6">
-                
-                <!-- Form Pemesanan Instan -->
-                <div class="bg-white rounded-2xl border border-stone-200/80 p-6">
-                    <h2 class="text-base font-bold text-stone-900">Pesan Tiket Wahana & Pakan Satwa</h2>
-                    <p class="text-xs text-stone-500 mt-1 mb-5">Pesan dari ponsel dan tukarkan langsung menggunakan QR Code di pos wahana.</p>
+            <!-- GRID UTAMA: PETA ZONA (KIRI) & TIKET DIGITAL (KANAN) -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-7 items-start">
 
-                    <form id="order-form" onsubmit="handleOrderTicket(event)" class="space-y-4">
+                <!-- KOLOM KIRI (7 Kolom): Peta Zona Wisata Interaktif & Kontrol Kepadatan -->
+                <div class="lg:col-span-7 bg-white rounded-2xl border border-stone-200/80 p-4 sm:p-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-100">
                         <div>
-                            <label class="block text-xs font-semibold text-stone-700 mb-1.5">Nama Pengunjung</label>
-                            <input type="text" id="visitor-name" required placeholder="Contoh: Raka Pratama" 
-                                class="w-full bg-stone-50 border border-stone-300 focus:border-safari focus:bg-white rounded-xl px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none transition">
+                            <h2 id="map-heading" class="text-base font-bold text-stone-900">Peta Kepadatan & Jadwal Satwa</h2>
+                            <p id="map-subheading" class="text-xs text-stone-500 mt-0.5">Pantau titik keramaian secara langsung untuk menghindari antrean.</p>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-3">
-                            <div class="col-span-2">
-                                <label class="block text-xs font-semibold text-stone-700 mb-1.5">Pilih Paket / Wahana</label>
-                                <select id="ticket-item" class="w-full bg-stone-50 border border-stone-300 focus:border-safari focus:bg-white rounded-xl px-3 py-2.5 text-xs text-stone-900 focus:outline-none transition">
-                                    <option value="Paket Pakan Jerapah & Zebra">Pakan Jerapah & Zebra (Rp 35rb)</option>
-                                    <option value="Fast-Track Safari Tram">Fast-Track Safari Tram (Rp 60rb)</option>
-                                    <option value="Tiket Foto Bersama Elang">Foto Bersama Elang (Rp 50rb)</option>
-                                    <option value="Pakan Rusa & Kelinci">Pakan Rusa & Kelinci (Rp 25rb)</option>
-                                    <option value="Tiket Pertunjukan Lumba-Lumba">Show Lumba-Lumba VIP (Rp 75rb)</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label class="block text-xs font-semibold text-stone-700 mb-1.5">Jumlah</label>
-                                <input type="number" id="ticket-qty" min="1" max="10" value="1" required
-                                    class="w-full bg-stone-50 border border-stone-300 focus:border-safari focus:bg-white rounded-xl px-3 py-2.5 text-sm text-stone-900 focus:outline-none transition">
-                            </div>
+                        <!-- Legenda Heatmap -->
+                        <div class="flex items-center gap-3 text-[11px] font-medium shrink-0">
+                            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Lengang</span>
+                            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Sedang</span>
+                            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Padat</span>
                         </div>
-
-                        <button type="submit" class="w-full bg-safari hover:bg-safari-dark text-white font-semibold py-2.5 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer">
-                            <i data-lucide="ticket" class="w-4 h-4"></i> Terbitkan E-Ticket QR
-                        </button>
-                    </form>
-                </div>
-
-                <!-- Daftar E-Ticket Aktif -->
-                <div class="bg-white rounded-2xl border border-stone-200/80 overflow-hidden">
-                    <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
-                        <h3 class="text-sm font-bold text-stone-900">E-Ticket & Voucher Pakan Aktif</h3>
-                        <button onclick="fetchOrders()" class="text-xs text-safari font-semibold hover:underline cursor-pointer">Segarkan</button>
                     </div>
 
-                    <div id="orders-list" class="divide-y divide-stone-100 max-h-[340px] overflow-y-auto">
+                    <!-- Grid Kartu Zona (Visualisasi Denah Wisata) -->
+                    <div id="zones-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
                         <!-- Diisi via JavaScript -->
                     </div>
                 </div>
 
+                <!-- KOLOM KANAN (5 Kolom): Pemesanan Tiket & Pakan Satwa via QR -->
+                <div class="lg:col-span-5 space-y-6">
+                    
+                    <!-- Form Pemesanan Instan -->
+                    <div class="bg-white rounded-2xl border border-stone-200/80 p-4 sm:p-6">
+                        <h2 class="text-base font-bold text-stone-900">Pesan Tiket Wahana & Pakan Satwa</h2>
+                        <p class="text-xs text-stone-500 mt-1 mb-5">Pesan dari ponsel dan tukarkan langsung menggunakan QR Code di pos wahana.</p>
+
+                        <form id="order-form" onsubmit="handleOrderTicket(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-stone-700 mb-1.5">Nama Pengunjung</label>
+                                <input type="text" id="visitor-name" required placeholder="Contoh: Raka Pratama" 
+                                    class="w-full bg-stone-50 border border-stone-300 focus:border-safari focus:bg-white rounded-xl px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none transition">
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div class="sm:col-span-2">
+                                    <label class="block text-xs font-semibold text-stone-700 mb-1.5">Pilih Paket / Wahana</label>
+                                    <select id="ticket-item" class="w-full bg-stone-50 border border-stone-300 focus:border-safari focus:bg-white rounded-xl px-3 py-2.5 text-xs text-stone-900 focus:outline-none transition">
+                                        <option value="Paket Pakan Jerapah & Zebra">Pakan Jerapah & Zebra (Rp 35rb)</option>
+                                        <option value="Fast-Track Safari Tram">Fast-Track Safari Tram (Rp 60rb)</option>
+                                        <option value="Tiket Foto Bersama Elang">Foto Bersama Elang (Rp 50rb)</option>
+                                        <option value="Pakan Rusa & Kelinci">Pakan Rusa & Kelinci (Rp 25rb)</option>
+                                        <option value="Tiket Pertunjukan Lumba-Lumba">Show Lumba-Lumba VIP (Rp 75rb)</option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-semibold text-stone-700 mb-1.5">Jumlah</label>
+                                    <input type="number" id="ticket-qty" min="1" max="10" value="1" required
+                                        class="w-full bg-stone-50 border border-stone-300 focus:border-safari focus:bg-white rounded-xl px-3 py-2.5 text-sm text-stone-900 focus:outline-none transition">
+                                </div>
+                            </div>
+
+                            <button type="submit" class="w-full bg-safari hover:bg-safari-dark text-white font-semibold py-2.5 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer">
+                                <i data-lucide="ticket" class="w-4 h-4"></i> Terbitkan E-Ticket QR
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Daftar E-Ticket Aktif -->
+                    <div class="bg-white rounded-2xl border border-stone-200/80 overflow-hidden">
+                        <div class="px-4 sm:px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+                            <h3 class="text-sm font-bold text-stone-900">E-Ticket & Voucher Pakan Aktif</h3>
+                            <button onclick="fetchOrders()" class="text-xs text-safari font-semibold hover:underline cursor-pointer">Segarkan</button>
+                        </div>
+
+                        <div id="orders-list" class="divide-y divide-stone-100 max-h-[340px] overflow-y-auto">
+                            <!-- Diisi via JavaScript -->
+                        </div>
+                    </div>
+
+                </div>
             </div>
-        </div>
-    </main>
+        </main>
+    </div>
 
     <!-- MODAL POP-UP QR E-TICKET -->
     <div id="ticket-modal" class="hidden fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4" onclick="closeTicketModal()">
-        <div class="bg-white rounded-2xl max-w-sm w-full p-6 text-center shadow-xl border border-stone-200 relative" onclick="event.stopPropagation()">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 text-center shadow-xl border border-stone-200 relative text-stone-900" onclick="event.stopPropagation()">
             <button onclick="closeTicketModal()" class="absolute top-4 right-4 text-stone-400 hover:text-stone-700 p-1 rounded-lg hover:bg-stone-100 cursor-pointer">
                 <i data-lucide="x" class="w-5 h-5"></i>
             </button>
@@ -210,13 +475,89 @@
     <script>
         lucide.createIcons();
 
-        // Konfigurasi Supabase (Menggunakan Project yang Sama)
+        // Sistem Notifikasi Toast
+        function showNotification(title, message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+
+            const styles = {
+                success: {
+                    wrapper: 'bg-stone-900 text-white border-emerald-500/40',
+                    iconBg: 'bg-emerald-500/20 text-emerald-400',
+                    icon: 'check-circle-2'
+                },
+                ticket: {
+                    wrapper: 'bg-stone-900 text-white border-orange-500/40',
+                    iconBg: 'bg-orange-500/20 text-orange-400',
+                    icon: 'ticket'
+                }
+            };
+
+            const cfg = styles[type] || styles.success;
+
+            toast.className = `pointer-events-auto toast-enter rounded-xl border ${cfg.wrapper} p-3.5 shadow-xl flex items-start gap-3`;
+            toast.innerHTML = `
+                <div class="w-8 h-8 rounded-lg ${cfg.iconBg} flex items-center justify-center shrink-0 mt-0.5">
+                    <i data-lucide="${cfg.icon}" class="w-4 h-4"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <div class="text-xs font-bold text-white">${title}</div>
+                    <div class="text-[11px] text-stone-300 mt-0.5 leading-snug">${message}</div>
+                </div>
+                <button type="button" onclick="this.parentElement.remove()" class="text-stone-400 hover:text-white p-0.5 cursor-pointer">
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                </button>
+            `;
+
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            setTimeout(() => {
+                if (toast && toast.parentElement) {
+                    toast.style.opacity = '0';
+                    toast.style.transform = 'translateY(8px)';
+                    toast.style.transition = 'all 0.25s ease';
+                    setTimeout(() => toast.remove(), 250);
+                }
+            }, 3800);
+        }
+
+        // Akordeon FAQ Landing Page
+        function toggleFaq(index) {
+            const body = document.getElementById(`faq-body-${index}`);
+            const icon = document.getElementById(`faq-icon-${index}`);
+            const isHidden = body.classList.contains('hidden');
+
+            if (isHidden) {
+                body.classList.remove('hidden');
+                icon.innerText = '▼';
+            } else {
+                body.classList.add('hidden');
+                icon.innerText = '▶';
+            }
+        }
+
+        // Navigasi Landing Page <-> Portal Aplikasi
+        function openApp(defaultRole = 'visitor') {
+            document.getElementById('landing-page').classList.add('hidden');
+            document.getElementById('portal-app').classList.remove('hidden');
+            setRole(defaultRole);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function openLanding() {
+            document.getElementById('portal-app').classList.add('hidden');
+            document.getElementById('landing-page').classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // Konfigurasi Supabase
         const SUPABASE_URL = 'https://wjppbyyvihrvzblwnhwa.supabase.co';
         const SUPABASE_ANON_KEY = 'sb_publishable_V0x8WZespiWVEZi2AWqyNQ_2GiludSy';
         const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
         let isOnline = false;
-        let currentRole = 'visitor'; // 'visitor' atau 'ranger'
+        let currentRole = 'visitor';
         let zonesData = [];
         let ordersData = [];
 
@@ -234,17 +575,12 @@
         ];
 
         function setDbStatus(connected, msg = '') {
-            const badge = document.getElementById('db-status');
             const banner = document.getElementById('error-banner');
             if (connected) {
                 isOnline = true;
-                badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200";
-                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-600"></span><span>Supabase Live</span>`;
                 banner.classList.add('hidden');
             } else {
                 isOnline = false;
-                badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200";
-                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>Mode Lokal</span>`;
                 if (msg) {
                     document.getElementById('error-msg').innerText = msg;
                     banner.classList.remove('hidden');
@@ -258,12 +594,12 @@
             const isVisitor = role === 'visitor';
 
             document.getElementById('role-visitor').className = isVisitor
-                ? "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-stone-900 shadow-xs transition cursor-pointer"
-                : "px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-500 hover:text-stone-900 transition cursor-pointer";
+                ? "flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-stone-900 shadow-xs transition cursor-pointer text-center"
+                : "flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-500 hover:text-stone-900 transition cursor-pointer text-center";
 
             document.getElementById('role-ranger').className = !isVisitor
-                ? "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-stone-900 shadow-xs transition cursor-pointer"
-                : "px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-500 hover:text-stone-900 transition cursor-pointer";
+                ? "flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-stone-900 shadow-xs transition cursor-pointer text-center"
+                : "flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-500 hover:text-stone-900 transition cursor-pointer text-center";
 
             document.getElementById('map-heading').innerText = isVisitor
                 ? "Peta Kepadatan & Jadwal Satwa"
@@ -271,7 +607,7 @@
 
             document.getElementById('map-subheading').innerText = isVisitor
                 ? "Pantau titik keramaian secara langsung untuk menghindari antrean."
-                : "Klik tombol status (Lengang / Sedang / Padat) untuk memperbarui peta pengunjung secara real-time.";
+                : "Pilih status kepadatan pada menu dropdown di tiap zona untuk memperbarui peta pengunjung.";
 
             renderZones();
         }
@@ -284,7 +620,7 @@
                 .order('id', { ascending: true });
 
             if (error) {
-                setDbStatus(false, `Database Error: ${error.message}. Jalankan SQL pembuatan tabel 'zone_status' & 'ticket_orders' di Supabase.`);
+                setDbStatus(false, `Database Error: ${error.message}`);
                 zonesData = fallbackZones;
                 renderZones();
                 return;
@@ -313,9 +649,19 @@
             renderOrders();
         }
 
-        // Update Kepadatan Zona (Oleh Pengelola)
+        // Update Kepadatan Zona via Select / Option (Oleh Pengelola)
         async function changeCrowdLevel(zoneId, newLevel) {
-            const visitorMap = { 'Rendah': Math.floor(25 + Math.random() * 30), 'Sedang': Math.floor(75 + Math.random() * 40), 'Padat': Math.floor(170 + Math.random() * 60) };
+            const zone = zonesData.find(z => z.id === zoneId);
+            const visitorMap = {
+                'Rendah': Math.floor(25 + Math.random() * 30),
+                'Sedang': Math.floor(75 + Math.random() * 40),
+                'Padat': Math.floor(170 + Math.random() * 60)
+            };
+            const labelMap = {
+                'Rendah': 'Lengang (Hijau)',
+                'Sedang': 'Ramai Lancar (Kuning)',
+                'Padat': 'Sangat Padat (Merah)'
+            };
             const newCount = visitorMap[newLevel];
 
             if (isOnline) {
@@ -325,6 +671,13 @@
                     .eq('id', zoneId);
                 if (!error) {
                     fetchZones();
+                    if (zone) {
+                        showNotification(
+                            'Status Zona Diperbarui',
+                            `${zone.zone_name} diubah menjadi ${labelMap[newLevel]}.`,
+                            'success'
+                        );
+                    }
                     return;
                 }
             }
@@ -332,6 +685,13 @@
             fallbackZones = fallbackZones.map(z => z.id === zoneId ? { ...z, crowd_level: newLevel, visitor_count: newCount } : z);
             zonesData = fallbackZones;
             renderZones();
+            if (zone) {
+                showNotification(
+                    'Status Zona Diperbarui',
+                    `${zone.zone_name} diubah menjadi ${labelMap[newLevel]}.`,
+                    'success'
+                );
+            }
         }
 
         // Render Kartu Zona
@@ -348,19 +708,22 @@
                     card: 'border-emerald-200 bg-emerald-50/40',
                     badge: 'bg-emerald-100 text-emerald-800',
                     dot: 'bg-emerald-500',
-                    label: 'Lengang (Hijau)'
+                    label: 'Lengang (Hijau)',
+                    selectStyle: 'bg-emerald-50 border-emerald-300 text-emerald-900'
                 },
                 'Sedang': {
                     card: 'border-amber-200 bg-amber-50/40',
                     badge: 'bg-amber-100 text-amber-800',
                     dot: 'bg-amber-400',
-                    label: 'Ramai Lancar (Kuning)'
+                    label: 'Ramai Lancar (Kuning)',
+                    selectStyle: 'bg-amber-50 border-amber-300 text-amber-900'
                 },
                 'Padat': {
                     card: 'border-rose-200 bg-rose-50/40',
                     badge: 'bg-rose-100 text-rose-800',
                     dot: 'bg-rose-500',
-                    label: 'Sangat Padat (Merah)'
+                    label: 'Sangat Padat (Merah)',
+                    selectStyle: 'bg-rose-50 border-rose-300 text-rose-900'
                 }
             };
 
@@ -371,15 +734,16 @@
 
                 const st = styleMap[zone.crowd_level] || styleMap['Rendah'];
 
-                // Kontrol khusus jika Mode Pengelola aktif
+                // Kontrol Dropdown (<select>) jika Mode Pengelola aktif
                 const rangerControls = currentRole === 'ranger' ? `
-                    <div class="mt-3 pt-3 border-t border-stone-200/70 flex items-center justify-between gap-1">
-                        <span class="text-[10px] font-semibold text-stone-500">Ubah Status:</span>
-                        <div class="flex gap-1">
-                            <button onclick="changeCrowdLevel(${zone.id}, 'Rendah')" class="px-2 py-1 rounded text-[10px] font-bold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer">Hijau</button>
-                            <button onclick="changeCrowdLevel(${zone.id}, 'Sedang')" class="px-2 py-1 rounded text-[10px] font-bold bg-amber-500 text-white hover:bg-amber-600 cursor-pointer">Kuning</button>
-                            <button onclick="changeCrowdLevel(${zone.id}, 'Padat')" class="px-2 py-1 rounded text-[10px] font-bold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer">Merah</button>
-                        </div>
+                    <div class="mt-3 pt-3 border-t border-stone-200/80 flex items-center justify-between gap-2">
+                        <label for="select-zone-${zone.id}" class="text-[11px] font-semibold text-stone-600 shrink-0">Ubah Status:</label>
+                        <select id="select-zone-${zone.id}" onchange="changeCrowdLevel(${zone.id}, this.value)"
+                            class="w-full max-w-[185px] border rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none transition cursor-pointer ${st.selectStyle}">
+                            <option value="Rendah" ${zone.crowd_level === 'Rendah' ? 'selected' : ''}>🟢 Hijau — Lengang</option>
+                            <option value="Sedang" ${zone.crowd_level === 'Sedang' ? 'selected' : ''}>🟡 Kuning — Sedang</option>
+                            <option value="Padat" ${zone.crowd_level === 'Padat' ? 'selected' : ''}>🔴 Merah — Padat</option>
+                        </select>
                     </div>
                 ` : '';
 
@@ -394,11 +758,11 @@
                         </div>
                         <p class="text-xs text-stone-600 mt-1">${zone.animal_highlight}</p>
 
-                        <div class="mt-3 flex items-center justify-between text-[11px] text-stone-500">
+                        <div class="mt-3 flex items-center justify-between gap-2 text-[11px] text-stone-500">
                             <span class="inline-flex items-center gap-1 font-medium text-stone-700">
-                                <i data-lucide="clock" class="w-3.5 h-3.5 text-safari"></i> ${zone.next_show_time}
+                                <i data-lucide="clock" class="w-3.5 h-3.5 text-safari shrink-0"></i> ${zone.next_show_time}
                             </span>
-                            <span class="font-mono font-semibold">~${zone.visitor_count} org</span>
+                            <span class="font-mono font-semibold shrink-0">~${zone.visitor_count} org</span>
                         </div>
                         ${rangerControls}
                     </div>
@@ -427,6 +791,11 @@
                     document.getElementById('order-form').reset();
                     document.getElementById('ticket-qty').value = 1;
                     fetchOrders();
+                    showNotification(
+                        `E-Ticket ${ticket_code} Terbit`,
+                        `${item_name} (${qty}x) atas nama ${visitor_name}.`,
+                        'ticket'
+                    );
                     return;
                 }
             }
@@ -436,6 +805,11 @@
             document.getElementById('order-form').reset();
             document.getElementById('ticket-qty').value = 1;
             renderOrders();
+            showNotification(
+                `E-Ticket ${ticket_code} Terbit`,
+                `${item_name} (${qty}x) atas nama ${visitor_name}.`,
+                'ticket'
+            );
         }
 
         // Render Daftar E-Ticket
@@ -447,10 +821,10 @@
             ordersData.forEach(order => {
                 container.innerHTML += `
                     <div class="p-4 flex items-center justify-between gap-3 hover:bg-stone-50 transition">
-                        <div>
-                            <div class="flex items-center gap-2">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-1.5">
                                 <span class="font-mono text-xs font-bold text-safari">${order.ticket_code}</span>
-                                <span class="text-xs font-bold text-stone-900">• ${order.visitor_name}</span>
+                                <span class="text-xs font-bold text-stone-900 truncate">• ${order.visitor_name}</span>
                             </div>
                             <p class="text-xs text-stone-600 mt-0.5">${order.item_name} <strong class="text-stone-800">(${order.qty}x)</strong></p>
                         </div>
